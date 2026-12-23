@@ -1,7 +1,7 @@
 export const LINE_WIDTH = 65;
 export const TAB_SPACES = '    ';
 
-/** Each typewriter rule is its own switch so a settings screen can flip them one by one. */
+/** The rules applied by the typewriter's writing and editing modes. */
 export interface Restrictions {
   /** Backspace, Delete, cut and undo are refused, and typing never replaces a selection. */
   preventErase: boolean;

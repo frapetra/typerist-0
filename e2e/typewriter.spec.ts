@@ -12,7 +12,7 @@ interface TypingPointGap {
 }
 
 /**
- * Distance between the fixed typing point and the spot on the paper where the next
+ * Distance between the fixed typing point and the spot in the text where the next
  * character goes: `column` characters into line `lineIndex` (default: the end of the text).
  */
 async function typingPointGap(
@@ -69,16 +69,22 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe('typewriter mode', () => {
-  test('the paper moves under a typing point that never moves', async ({ page }) => {
+  test('the welcome gives way to moving text on a stationary canvas', async ({ page }) => {
     const typingPoint = page.locator('.typing-point');
     const startBox = await typingPoint.boundingBox();
+    const canvas = page.locator('.workspace');
+    const canvasBox = await canvas.boundingBox();
+    await expect(page.getByRole('heading', { name: 'Type first.' })).toBeVisible();
+    await expect(page.getByText('Write now. Edit later.')).toBeVisible();
     await expectTypingPointOn(page);
 
     await page.keyboard.type('Hello, typewriter');
 
     expect(await lineTexts(page)).toEqual(['Hello, typewriter']);
+    await expect(page.getByRole('heading', { name: 'Type first.' })).toHaveCount(0);
     await expectTypingPointOn(page);
     expect(await typingPoint.boundingBox()).toEqual(startBox);
+    expect(await canvas.boundingBox()).toEqual(canvasBox);
   });
 
   test('a full line wraps the last word and returns the carriage', async ({ page }) => {
@@ -98,7 +104,7 @@ test.describe('typewriter mode', () => {
     expect(await page.locator('.typing-point').boundingBox()).toEqual(startBox);
   });
 
-  test('Enter feeds the paper up and starts at the left margin', async ({ page }) => {
+  test('Enter moves the text up and starts at the left margin', async ({ page }) => {
     await page.keyboard.type('First line');
     await page.keyboard.press('Enter');
 
@@ -150,6 +156,19 @@ test.describe('typewriter mode', () => {
   test('the mouse pointer is hidden over the page', async ({ page }) => {
     await expect(page.locator('.desk')).toHaveCSS('cursor', 'none');
   });
+
+  test('narrow screens wrap the text to keep the current line readable', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.keyboard.type(LONG_SENTENCE);
+
+    expect((await lineTexts(page)).join(' ')).toBe(LONG_SENTENCE);
+    expect(await page.locator('.line').count()).toBeGreaterThan(2);
+    await expectTypingPointOn(page);
+
+    const deskBox = await page.locator('.desk').boundingBox();
+    const lastLineBox = await page.locator('.line').last().boundingBox();
+    expect(lastLineBox!.x).toBeGreaterThan(deskBox!.x);
+  });
 });
 
 test.describe('edit mode', () => {
@@ -196,7 +215,7 @@ test.describe('edit mode', () => {
     await expect(page.locator('.toast')).toHaveCount(0);
   });
 
-  test('arrow keys move the paper so the caret stays on the typing point', async ({ page }) => {
+  test('arrow keys move the text so the caret stays on the typing point', async ({ page }) => {
     const startBox = await page.locator('.typing-point').boundingBox();
     await page.keyboard.type('hello world');
     await editButton(page).click();
@@ -224,7 +243,7 @@ test.describe('edit mode', () => {
     await expectTypingPointOn(page, 1, 5);
   });
 
-  test('clicking the paper brings that spot to the typing point', async ({ page }) => {
+  test('clicking the text brings that spot to the typing point', async ({ page }) => {
     await page.keyboard.type('hello world');
     await editButton(page).click();
 

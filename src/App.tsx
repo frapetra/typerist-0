@@ -1,5 +1,4 @@
 import { createMemo, createSignal, Index, onCleanup, onMount, Show } from 'solid-js';
-import { createStore } from 'solid-js/store';
 import {
   BLANK_PAGE,
   CaretPosition,
@@ -13,15 +12,12 @@ import {
   PageCommand,
   PageLine,
   PageState,
-  Restrictions,
   runCommand,
   selectedText,
   selectionRange,
 } from './typewriter';
 
 const TOAST_DURATION_MS = 1800;
-const MINIMUM_SHEET_ROWS = 40;
-const ROWS_BELOW_TYPING_LINE = 14;
 const EDIT_TOGGLE_KEY = 'F2';
 
 const MOVE_KEYS: Record<string, MoveDirection> = {
@@ -40,7 +36,7 @@ interface ToastMessage {
   text: string;
 }
 
-interface PaperGlide {
+interface CarriageGlide {
   line: number;
   isLineChange: boolean;
 }
@@ -52,29 +48,31 @@ interface SelectedColumns {
 
 export default function App() {
   let keyCatcher!: HTMLTextAreaElement;
+  let desk!: HTMLDivElement;
   let carriage!: HTMLDivElement;
+  let typingPoint!: HTMLDivElement;
+  let resizeObserver: ResizeObserver | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let isDraggingSelection = false;
 
-  const [restrictions] = createStore<Restrictions>({ ...DEFAULT_RESTRICTIONS });
   const [page, setPage] = createSignal<PageState>(BLANK_PAGE);
   const [isEditing, setIsEditing] = createSignal(false);
-  const [heldPaperPosition, setHeldPaperPosition] = createSignal<CaretPosition | null>(null);
+  const [lineWidth, setLineWidth] = createSignal(LINE_WIDTH);
+  const [heldPosition, setHeldPosition] = createSignal<CaretPosition | null>(null);
   const [toastMessage, setToastMessage] = createSignal<ToastMessage | null>(null);
 
-  const activeRestrictions = () => (isEditing() ? NO_RESTRICTIONS : restrictions);
-  const pageLines = createMemo(() => layoutLines(page().text));
+  const activeRestrictions = () => (isEditing() ? NO_RESTRICTIONS : DEFAULT_RESTRICTIONS);
+  const pageLines = createMemo(() => layoutLines(page().text, lineWidth()));
   const caretPosition = createMemo(() => locateCaret(pageLines(), page().caret));
-  const paperPosition = () => heldPaperPosition() ?? caretPosition();
-  const paperGlide = createMemo<PaperGlide>(
+  const carriagePosition = () => heldPosition() ?? caretPosition();
+  const carriageGlide = createMemo<CarriageGlide>(
     (previous) => {
-      const line = paperPosition().line;
+      const line = carriagePosition().line;
       return { line, isLineChange: line !== previous.line };
     },
     { line: 0, isLineChange: false }
   );
-  const sheetRows = () => Math.max(MINIMUM_SHEET_ROWS, pageLines().length + ROWS_BELOW_TYPING_LINE);
-  const isPageBlank = () => page().text === '';
+  const showWelcome = () => page().text === '' && !isEditing();
 
   const selectedColumns = (line: PageLine): SelectedColumns | null => {
     const range = selectionRange(page());
@@ -96,7 +94,7 @@ export default function App() {
   };
 
   const runPageCommand = (command: PageCommand) => {
-    const outcome = runCommand(page(), command, activeRestrictions());
+    const outcome = runCommand(page(), command, activeRestrictions(), lineWidth());
     setPage(outcome.page);
     if (outcome.isEraseRefused) {
       showEraseRefusal();
@@ -109,6 +107,9 @@ export default function App() {
       setPage({ ...page(), caret: pageEnd, anchor: pageEnd });
     }
     setIsEditing(!isEditing());
+    setToastMessage(null);
+    clearTimeout(toastTimer);
+    focusKeyCatcher();
   };
 
   const emptyKeyCatcher = () => {
@@ -226,12 +227,12 @@ export default function App() {
   };
 
   const offsetAtPointer = (event: MouseEvent): number => {
-    const paperOrigin = carriage.getBoundingClientRect();
+    const textOrigin = carriage.getBoundingClientRect();
     const firstLine = carriage.querySelector('.line')!.getBoundingClientRect();
-    const characterWidth = firstLine.width / LINE_WIDTH;
+    const characterWidth = firstLine.width / lineWidth();
     return offsetAt(pageLines(), {
-      line: Math.floor((event.clientY - paperOrigin.top) / firstLine.height),
-      column: Math.round((event.clientX - paperOrigin.left) / characterWidth),
+      line: Math.floor((event.clientY - textOrigin.top) / firstLine.height),
+      column: Math.round((event.clientX - textOrigin.left) / characterWidth),
     });
   };
 
@@ -243,8 +244,8 @@ export default function App() {
     }
 
     const pointedOffset = offsetAtPointer(event);
-    // The paper stays put until the button is released, or it would slide under a drag.
-    setHeldPaperPosition(paperPosition());
+    // Hold the text in place until the button is released so it cannot slide under a drag.
+    setHeldPosition(carriagePosition());
     isDraggingSelection = true;
     runPageCommand({ type: 'pointTo', offset: pointedOffset, extend: event.shiftKey });
   };
@@ -255,9 +256,15 @@ export default function App() {
     }
   };
 
-  const releasePaper = () => {
+  const releaseSelection = () => {
     isDraggingSelection = false;
-    setHeldPaperPosition(null);
+    setHeldPosition(null);
+  };
+
+  const fitLineWidth = () => {
+    const point = typingPoint.getBoundingClientRect();
+    const availableWidth = point.left - desk.getBoundingClientRect().left - 12;
+    setLineWidth(Math.max(1, Math.min(LINE_WIDTH, Math.floor(availableWidth / point.width))));
   };
 
   const ignoreEvent = (event: Event) => event.preventDefault();
@@ -265,25 +272,47 @@ export default function App() {
   onMount(() => {
     focusKeyCatcher();
     window.addEventListener('focus', focusKeyCatcher);
-    window.addEventListener('mouseup', releasePaper);
+    window.addEventListener('mouseup', releaseSelection);
+    resizeObserver = new ResizeObserver(fitLineWidth);
+    resizeObserver.observe(desk);
+    document.fonts.ready.then(fitLineWidth);
   });
 
   onCleanup(() => {
     window.removeEventListener('focus', focusKeyCatcher);
-    window.removeEventListener('mouseup', releasePaper);
+    window.removeEventListener('mouseup', releaseSelection);
+    resizeObserver?.disconnect();
     clearTimeout(toastTimer);
   });
 
   return (
-    <>
+    <main class="workspace">
+      <header class="workspace-header">
+        <div class="wordmark" aria-label="Typerist">
+          TYPERIST<span class="wordmark-caret" aria-hidden="true" />
+        </div>
+        <button
+          type="button"
+          class="edit-toggle"
+          classList={{ 'edit-toggle-active': isEditing() }}
+          title={`Toggle edit mode (${EDIT_TOGGLE_KEY})`}
+          onMouseDown={ignoreEvent}
+          onClick={toggleEditing}
+        >
+          {isEditing() ? 'Done' : 'Edit'}
+        </button>
+      </header>
       <div
+        ref={desk}
         class="desk"
         classList={{
+          'desk-empty': showWelcome(),
           'desk-editing': isEditing(),
           'desk-pointer-hidden': activeRestrictions().hidePointer,
           'desk-mouse-caret': !activeRestrictions().preventMouseCaret,
         }}
         onMouseDown={handleMouseDown}
+        onClick={focusKeyCatcher}
         onMouseMove={handleMouseMove}
         onContextMenu={ignoreEvent}
         onDragStart={ignoreEvent}
@@ -292,15 +321,13 @@ export default function App() {
         <div
           ref={carriage}
           class="carriage"
-          classList={{ 'carriage-returning': paperGlide().isLineChange }}
+          classList={{ 'carriage-returning': carriageGlide().isLineChange }}
           style={{
-            '--column': paperPosition().column,
-            '--line': paperPosition().line,
-            '--rows': sheetRows(),
-            '--line-width': LINE_WIDTH,
+            '--column': carriagePosition().column,
+            '--line': carriagePosition().line,
+            '--line-width': lineWidth(),
           }}
         >
-          <div class="sheet" />
           <Index each={pageLines()}>
             {(line) => (
               <div class="line">
@@ -321,19 +348,20 @@ export default function App() {
           </Index>
         </div>
 
-        <div class="typing-point" />
+        <div ref={typingPoint} class="typing-point" aria-hidden="true" />
 
-        <Show when={isPageBlank()}>
-          <div class="hint">Just start typing</div>
+        <Show when={showWelcome()}>
+          <h1 class="hint">Type first.</h1>
         </Show>
 
         <Show when={toastMessage()} keyed>
-          {(message) => <div class="toast">{message.text}</div>}
+          {(message) => <div class="toast" role="status">{message.text}</div>}
         </Show>
 
         <textarea
           ref={keyCatcher}
           class="key-catcher"
+          aria-label="Typewriter input"
           autocomplete="off"
           autocapitalize="off"
           spellcheck={false}
@@ -347,17 +375,7 @@ export default function App() {
           onBlur={() => queueMicrotask(focusKeyCatcher)}
         />
       </div>
-
-      <button
-        type="button"
-        class="edit-toggle"
-        classList={{ 'edit-toggle-active': isEditing() }}
-        title={`Toggle edit mode (${EDIT_TOGGLE_KEY})`}
-        onMouseDown={ignoreEvent}
-        onClick={toggleEditing}
-      >
-        {isEditing() ? 'Done' : 'Edit'}
-      </button>
-    </>
+      <footer class="workspace-footer">Write now. Edit later.</footer>
+    </main>
   );
 }
