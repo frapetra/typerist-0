@@ -1,0 +1,199 @@
+:root {
+  --line-height: 1.7em;
+  --typing-point-x: 50%;
+  --typing-point-y: 58%;
+  --sheet-margin-x: 10ch;
+  --sheet-margin-top: 6em;
+  --ink: #23201c;
+  --paper: #f4efe3;
+  --desk: #2b2622;
+  --accent: #b3402e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: var(--desk);
+}
+
+.desk {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: 'Courier Prime', 'Courier New', Courier, monospace;
+  font-size: 22px;
+  font-variant-ligatures: none;
+  font-kerning: none;
+  letter-spacing: 0;
+  color: var(--ink);
+  background: radial-gradient(ellipse at 50% 55%, #3a332d 0%, var(--desk) 70%);
+}
+
+.desk-mouse-caret {
+  cursor: text;
+}
+
+.desk-pointer-hidden {
+  cursor: none;
+}
+
+/* The paper moves; the typing point never does. */
+.carriage {
+  position: absolute;
+  width: calc(var(--line-width) * 1ch);
+  left: var(--typing-point-x);
+  top: var(--typing-point-y);
+  transform: translate(
+    calc(var(--column) * -1ch),
+    calc(var(--line) * -1 * var(--line-height))
+  );
+  transition: transform 70ms ease-out;
+  will-change: transform;
+}
+
+.carriage-returning {
+  transition: transform 320ms cubic-bezier(0.3, 0, 0.2, 1);
+}
+
+.sheet {
+  position: absolute;
+  left: calc(var(--sheet-margin-x) * -1);
+  top: calc(var(--sheet-margin-top) * -1);
+  width: calc(var(--line-width) * 1ch + var(--sheet-margin-x) * 2);
+  height: calc(var(--rows) * var(--line-height) + var(--sheet-margin-top));
+  background: var(--paper);
+  box-shadow: 0 10px 40px rgb(0 0 0 / 45%);
+}
+
+.line {
+  position: relative;
+  height: var(--line-height);
+  line-height: var(--line-height);
+  white-space: pre;
+}
+
+.typing-point {
+  position: absolute;
+  left: var(--typing-point-x);
+  top: var(--typing-point-y);
+  width: 1ch;
+  height: calc(var(--line-height) - 0.3em);
+  border-bottom: 3px solid var(--accent);
+  pointer-events: none;
+  animation: typing-point-blink 1.1s steps(1) infinite;
+}
+
+.selection {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background: rgb(179 64 46 / 22%);
+}
+
+/* While editing, the typing point is an insertion bar in front of the character. */
+.desk-editing .typing-point {
+  border-bottom: 0;
+  border-left: 2px solid var(--accent);
+}
+
+.edit-toggle {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  padding: 8px 18px;
+  border: 1px solid rgb(244 239 227 / 45%);
+  border-radius: 6px;
+  font: 15px 'Courier Prime', 'Courier New', Courier, monospace;
+  color: var(--paper);
+  background: rgb(20 17 15 / 85%);
+  cursor: pointer;
+}
+
+.edit-toggle:hover,
+.edit-toggle:focus-visible {
+  border-color: var(--paper);
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+
+.edit-toggle-active {
+  color: var(--desk);
+  background: var(--paper);
+}
+
+@keyframes typing-point-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.hint {
+  position: absolute;
+  left: var(--typing-point-x);
+  top: calc(var(--typing-point-y) + var(--line-height) * 1.5);
+  font-size: 0.7em;
+  color: rgb(35 32 28 / 45%);
+  pointer-events: none;
+}
+
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  border-radius: 6px;
+  font-size: 0.75em;
+  color: var(--paper);
+  background: rgb(20 17 15 / 92%);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 40%);
+  pointer-events: none;
+  animation: toast-appear 160ms ease-out;
+}
+
+@keyframes toast-appear {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+
+/* Off-screen-proof input that only exists to receive keystrokes. */
+.key-catcher {
+  position: absolute;
+  left: var(--typing-point-x);
+  top: var(--typing-point-y);
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .carriage,
+  .carriage-returning {
+    transition: none;
+  }
+
+  .typing-point,
+  .toast {
+    animation: none;
+  }
+}
